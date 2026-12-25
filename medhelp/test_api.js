@@ -1,30 +1,38 @@
-const fetch = require('node-fetch');
+const apiKey = process.env.OPENROUTER_API_KEY;
 
-const API_KEY = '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';
-const MODEL = 'google/gemini-2.0-flash-lite-preview-02-05:free';
-const BASE_URL = 'https://openrouter.ai/api/v1/chat/completions';
+if (!apiKey) {
+  console.error('Set OPENROUTER_API_KEY before running this external API smoke check.');
+  process.exit(1);
+}
 
-async function test() {
+const endpoint = 'https://openrouter.ai/api/v1/chat/completions';
+
+async function main() {
   try {
-    const response = await fetch(BASE_URL, {
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${API_KEY}`,
-        'HTTP-Referer': 'https://medhelp.ai',
-        'X-Title': 'aidAR Diagnostic Console',
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: MODEL,
-        messages: [{ role: 'user', content: 'test' }]
+        model: 'google/gemini-2.0-flash-lite-preview-02-05:free',
+        messages: [{ role: 'user', content: 'hi' }],
+        max_tokens: 5
       })
     });
-    
-    console.log("Status:", response.status);
-    const data = await response.text();
-    console.log("Response:", data);
-  } catch(e) {
-    console.error(e);
+
+    console.log(`Status: ${response.status}`);
+    if (!response.ok) {
+      console.error(await response.text());
+      process.exitCode = 1;
+    } else {
+      console.log('OpenRouter request succeeded.');
+    }
+  } catch (error) {
+    console.error('OpenRouter request failed:', error);
+    process.exitCode = 1;
   }
 }
-test();
+
+main();

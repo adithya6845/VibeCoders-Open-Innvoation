@@ -7,13 +7,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+api_key = os.getenv("OPENROUTER_API_KEY")
+if not api_key:
+    raise RuntimeError("Set OPENROUTER_API_KEY in the environment or backend/.env before starting the API.")
+
 app = Flask(__name__)
 CORS(app)
 
 # OpenRouter configuration
 client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
-    api_key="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",
+    api_key=api_key,
 )
 
 SYSTEM_PROMPT = """You are Alzmind, an advanced AI clinical assistant specializing in brain MRI analysis for Alzheimer's disease and cognitive decline detection. You combine multimodal vision analysis with deep clinical reasoning.

@@ -1,10 +1,6 @@
 import { SYMPTOM_DATA, DISCLAIMER } from './symptom-data';
 
-const CONFIG = {
-  API_KEY: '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',
-  MODEL: 'google/gemini-2.0-flash-lite-preview-02-05:free',
-  BASE_URL: 'https://openrouter.ai/api/v1/chat/completions'
-};
+const CHAT_API_URL = 'http://127.0.0.1:8000/api/chat';
 
 export interface ChatMessage {
   role: 'bot' | 'user' | 'system';
@@ -30,71 +26,37 @@ export function initChatbot(onMessage: (msg: ChatMessage) => void) {
 }
 
 export async function handleUserInput(input: string) {
-  // Echo user message
   onMessageCb({ role: 'user', text: input });
   conversationHistory.push({ role: 'user', content: input });
 
   try {
-    const response = await fetch(CONFIG.BASE_URL, {
+    const response = await fetch(CHAT_API_URL, {
       method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${CONFIG.API_KEY}`,
-        'HTTP-Referer': 'https://medhelp.ai',
-        'X-Title': 'aidAR Diagnostic Console',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: CONFIG.MODEL,
-        messages: [
-          {
-            role: 'system',
-            content: `You are a professional medical diagnostic AI for the aidAR platform. 
-            Behavioral Guidelines:
-            1. Analyze symptoms accurately but always include a clear medical disclaimer.
-            2. If life-threatening symptoms are detected (chest pain, stroke signs, difficulty breathing), immediately recommend calling emergency services.
-            3. Provide structured advice: Questions to consider, potential common causes, and recommended next steps (OTC, Home Care, or Doctor Visit).
-            4. Keep responses concise and clinical.
-            5. Current symptom database context for reference: ${JSON.stringify(SYMPTOM_DATA)}`
-          },
-          ...conversationHistory
-        ],
-        temperature: 0.7
-      }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_message: input }),
       signal: AbortSignal.timeout(10000)
     });
+    if (!response.ok) throw new Error(`Chat API returned ${response.status}`);
 
-    if (response.ok) {
-      const data = await response.json();
-      const botReply = data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message.content : "No response content from AI.";
-      conversationHistory.push({ role: 'assistant', content: botReply });
-      
-      onMessageCb({ 
-        role: 'bot', 
-        text: botReply,
-        disclaimer: DISCLAIMER
-      });
-      return;
-    } else {
-      const errText = await response.text();
-      console.error("OpenRouter API Error Response:", errText);
-      onMessageCb({
-          role: 'system',
-          text: `[DEBUG] API Status: ${response.status}. Error: ${errText.substring(0, 150)}... falling back to local engine.`
-      });
+    const data = await response.json();
+    if (typeof data.reply !== 'string' || !data.reply) {
+      throw new Error('Chat API returned no reply.');
     }
-  } catch (error: any) {
-    console.error("AI API Error:", error);
+
+    conversationHistory.push({ role: 'assistant', content: data.reply });
+    onMessageCb({ role: 'bot', text: data.reply, disclaimer: DISCLAIMER });
+    return;
+  } catch (error) {
+    console.error('Chat API error:', error);
+    const message = error instanceof Error ? error.message : 'Unknown error';
     onMessageCb({
-          role: 'system',
-          text: `[DEBUG] Fetch Error: ${error.message}... falling back to local engine.`
-      });
+      role: 'system',
+      text: `${message} Falling back to the local symptom guide.`
+    });
   }
 
-  // FALLBACK: Local Diagnostic Logic (if API fails)
   const reply = getLocalDiagnosticResponse(input);
-  setTimeout(() => {
-    onMessageCb(reply);
-  }, 600);
+  setTimeout(() => onMessageCb(reply), 600);
 }
 
 function getLocalDiagnosticResponse(input: string): ChatMessage {

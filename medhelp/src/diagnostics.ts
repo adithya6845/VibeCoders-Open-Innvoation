@@ -2,11 +2,7 @@
 // Brain.ai & Skin.ai Diagnostic Engine
 // ============================================
 
-const CONFIG = {
-  API_KEY: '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',
-  MODEL: 'google/gemini-2.0-flash-lite-preview-02-05:free',
-  BASE_URL: 'https://openrouter.ai/api/v1/chat/completions'
-};
+const ANALYSIS_API_URL = 'http://127.0.0.1:5000/api/analyze';
 
 interface DiagnosticData {
   image: string | null;
@@ -59,95 +55,63 @@ async function runAnalysis(mode: 'brain' | 'skin') {
 
   const resultsArea = document.getElementById(`${mode}-results`)!;
   const btn = document.getElementById(`analyze-${mode}-btn`) as HTMLButtonElement;
-
   btn.disabled = true;
   const originalText = btn.textContent;
   btn.textContent = 'ANALYZING...';
-
   resultsArea.innerHTML = `
     <div class="empty-results">
-        <p style="color: var(--lcd-green);">AIDAR Engine is processing multimodal data... Please wait.</p>
+      <p style="color: var(--lcd-green);">Analysis is processing... Please wait.</p>
     </div>
   `;
 
-  const prompt = getPrompt(mode);
+  const patient = mode === 'brain'
+    ? {
+        age: (document.getElementById('brain-age') as HTMLInputElement).value || 'Unknown',
+        sex: (document.getElementById('brain-sex') as HTMLSelectElement).value,
+        symptoms: (document.getElementById('brain-notes') as HTMLTextAreaElement).value || 'None'
+      }
+    : {
+        location: (document.getElementById('skin-loc') as HTMLInputElement).value || 'Unknown',
+        symptoms: (document.getElementById('skin-notes') as HTMLTextAreaElement).value || 'None'
+      };
 
   try {
-    const response = await fetch(CONFIG.BASE_URL, {
+    const response = await fetch(ANALYSIS_API_URL, {
       method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${CONFIG.API_KEY}`,
-        'HTTP-Referer': 'https://medhelp.ai',
-        'X-Title': 'MedHelp AI',
-        'Content-Type': 'application/json'
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: CONFIG.MODEL,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: prompt },
-              {
-                type: 'image_url',
-                image_url: {
-                  url: `data:${session[mode].type};base64,${session[mode].image}`
-                }
-              }
-            ]
-          }
-        ],
-        response_format: { type: 'json_object' }
+        mode,
+        image: session[mode].image,
+        media_type: session[mode].type,
+        patient
       })
     });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || `API Error: ${response.status}`);
+    if (!payload.report) throw new Error('The analysis service returned no report.');
 
-    if (!response.ok) throw new Error(`API Error: ${response.status}`);
-
-    const data = await response.json();
-    const result = JSON.parse(data.choices[0].message.content);
-    renderReport(mode, result);
-
-  } catch (error: any) {
+    const report = payload.report;
+    const findings = report.imaging_findings ?? report.findings ?? [];
+    renderReport(mode, {
+      ...report,
+      summary: report.summary ?? report.cognitive_assessment ?? '',
+      analysis: report.abcde_analysis ?? report.analysis ?? '',
+      findings: Array.isArray(findings) ? findings.join(', ') : findings,
+      features: report.features ?? report.biomarkers ?? report.findings ?? [],
+      next_steps: report.next_steps ?? [],
+      confidence: report.confidence ?? 'Not provided'
+    });
+  } catch (error) {
     console.error(error);
+    const message = error instanceof Error ? error.message : 'Unknown error';
     resultsArea.innerHTML = `
       <div class="empty-results">
-        <p style="color: var(--red-alert);">Analysis Failed: ${error.message}</p>
+        <p style="color: var(--red-alert);">Analysis Failed: ${message}</p>
       </div>
     `;
   } finally {
     btn.disabled = false;
     btn.textContent = originalText;
-  }
-}
-
-function getPrompt(mode: 'brain' | 'skin') {
-  if (mode === 'brain') {
-    const age = (document.getElementById('brain-age') as HTMLInputElement).value || 'Unknown';
-    const sex = (document.getElementById('brain-sex') as HTMLSelectElement).value;
-    const notes = (document.getElementById('brain-notes') as HTMLTextAreaElement).value || 'None';
-    
-    return `As a specialist neurologist, analyze this Brain MRI scan. 
-      Patient: ${age}yo ${sex}. Clinical Notes: ${notes}.
-      Respond ONLY in JSON format with the following keys:
-      - risk_level: "Low", "Moderate", or "High"
-      - summary: Executive summary (2 sentences)
-      - findings: Detailed imaging observations
-      - features: Array of key features identified (e.g. "Hippocampal atrophy")
-      - next_steps: Array of recommendations
-      - confidence: Percentage confidence string`;
-  } else {
-    const loc = (document.getElementById('skin-loc') as HTMLInputElement).value || 'Unknown';
-    const notes = (document.getElementById('skin-notes') as HTMLTextAreaElement).value || 'None';
-    
-    return `As a specialist dermatologist, analyze this skin lesion image using ABCDE criteria.
-      Location: ${loc}. Patient Notes: ${notes}.
-      Respond ONLY in JSON format with the following keys:
-      - risk_level: "Low", "Moderate", or "High"
-      - summary: Overall assessment
-      - analysis: Breakdown of Asymmetry, Borders, Color, Diameter
-      - features: Array of morphological features (e.g. "Irregular borders")
-      - next_steps: Array of clinical recommendations
-      - confidence: Percentage confidence string`;
   }
 }
 

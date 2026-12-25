@@ -1,103 +1,92 @@
-from flask import Flask, request, jsonify
+import json
+import os
+
+from dotenv import load_dotenv
+from flask import Flask, jsonify, request
 from flask_cors import CORS
 from openai import OpenAI
-import base64
-import os
-from dotenv import load_dotenv
 
 load_dotenv()
+
+api_key = os.getenv("OPENROUTER_API_KEY")
+if not api_key:
+    raise RuntimeError("Set OPENROUTER_API_KEY in the environment or backend/.env before starting the API.")
 
 app = Flask(__name__)
 CORS(app)
 
-# OpenRouter configuration
 client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
+    api_key=api_key,
 )
 
-SYSTEM_PROMPT = """You are Alzmind, an advanced AI clinical assistant specializing in brain MRI analysis for Alzheimer's disease and cognitive decline detection. You combine multimodal vision analysis with deep clinical reasoning.
-
-When analyzing MRI images and patient data, you provide structured, evidence-based reports that assist neurologists and radiologists. Your analysis is thorough, precise, and clinically grounded.
-
-Always structure your response in the following JSON format:
-{
-  "risk_level": "Low|Moderate|High",
-  "confidence": "Low|Moderate|High",
-  "imaging_findings": "detailed paragraph about what you see in the MRI",
-  "biomarkers": ["biomarker 1", "biomarker 2", "biomarker 3"],
-  "cognitive_assessment": "detailed paragraph on cognitive risk assessment",
-  "differential_diagnosis": ["diagnosis 1", "diagnosis 2", "diagnosis 3"],
-  "next_steps": ["step 1", "step 2", "step 3", "step 4"],
-  "summary": "2-3 sentence executive summary"
+PROMPTS = {
+    "brain": """You are an AI assistant that reviews brain MRI images for an educational prototype. Do not claim to diagnose disease. Return only valid JSON with these keys: risk_level (Low, Moderate, or High), confidence, summary, imaging_findings, biomarkers (array), and next_steps (array). State uncertainty and recommend review by a qualified clinician.""",
+    "skin": """You are an AI assistant that reviews skin lesion images for an educational prototype. Do not claim to diagnose disease. Return only valid JSON with these keys: risk_level (Low, Moderate, or High), confidence, summary, abcde_analysis, findings (array), and next_steps (array). State uncertainty and recommend review by a qualified clinician.""",
 }
 
-Return ONLY valid JSON, no markdown, no extra text."""
 
 @app.route("/api/analyze", methods=["POST"])
 def analyze():
     try:
-        data = request.get_json()
-        image_base64 = data.get("image")
-        media_type = data.get("media_type", "image/jpeg")
-        patient = data.get("patient", {})
+        data = request.get_json(silent=True) or {}
+        mode = data.get("mode", "brain")
+        if mode not in PROMPTS:
+            return jsonify({"error": "mode must be 'brain' or 'skin'"}), 400
 
+        image_base64 = data.get("image")
         if not image_base64:
             return jsonify({"error": "No image provided"}), 400
 
-        patient_context = f"""
-Patient Information:
-- Age: {patient.get('age', 'Not provided')}
-- Biological Sex: {patient.get('sex', 'Not provided')}
-- MMSE Score: {patient.get('mmse', 'Not provided')}
-- Family History of Alzheimer's: {patient.get('family_history', 'Unknown')}
-- Symptoms / Clinical Notes: {patient.get('symptoms', 'None provided')}
-- Duration of Symptoms: {patient.get('duration', 'Not specified')}
-"""
+        media_type = data.get("media_type", "image/jpeg")
+        patient = data.get("patient") or {}
+        if not isinstance(patient, dict):
+            return jsonify({"error": "patient must be an object"}), 400
 
-        print(f"DEBUG: Analyzing image with model openai/gpt-4o-mini...")
+        if mode == "brain":
+            context = (
+                f"Patient age: {patient.get('age', 'Not provided')}\n"
+                f"Biological sex: {patient.get('sex', 'Not provided')}\n"
+                f"Clinical notes: {patient.get('symptoms', 'None provided')}"
+            )
+            request_text = f"Review this brain MRI image.\n\n{context}"
+        else:
+            context = (
+                f"Lesion location: {patient.get('location', 'Not provided')}\n"
+                f"Patient notes: {patient.get('symptoms', 'None provided')}"
+            )
+            request_text = f"Review this skin lesion image using the ABCDE criteria.\n\n{context}"
+
         response = client.chat.completions.create(
-            # Using GPT-4o-mini for professional stability and guaranteed availability
             model="openai/gpt-4o-mini",
             max_tokens=1500,
             messages=[
-                {
-                    "role": "system",
-                    "content": SYSTEM_PROMPT
-                },
+                {"role": "system", "content": PROMPTS[mode]},
                 {
                     "role": "user",
                     "content": [
-                        {
-                            "type": "text",
-                            "text": f"Analyze this brain MRI scan thoroughly.\n\n{patient_context}\n\nProvide your complete clinical analysis in the specified JSON format."
-                        },
+                        {"type": "text", "text": request_text},
                         {
                             "type": "image_url",
-                            "image_url": {
-                                "url": f"data:{media_type};base64,{image_base64}"
-                            }
-                        }
+                            "image_url": {"url": f"data:{media_type};base64,{image_base64}"},
+                        },
                     ],
-                }
+                },
             ],
-            response_format={"type": "json_object"}
+            response_format={"type": "json_object"},
         )
 
-        response_text = response.choices[0].message.content.strip()
-
-        import json
-        report = json.loads(response_text)
+        report = json.loads(response.choices[0].message.content.strip())
         return jsonify({"success": True, "report": report})
 
-    except Exception as e:
-        print(f"Error: {str(e)}")
-        return jsonify({"error": str(e)}), 500
+    except Exception as error:
+        app.logger.exception("Image analysis request failed")
+        return jsonify({"error": str(error)}), 500
 
 
 @app.route("/api/health", methods=["GET"])
 def health():
-    return jsonify({"status": "ok", "model": "Alzmind v1.0 (OpenRouter)"})
+    return jsonify({"status": "ok", "model": "openai/gpt-4o-mini via OpenRouter"})
 
 
 if __name__ == "__main__":

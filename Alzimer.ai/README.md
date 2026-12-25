@@ -1,165 +1,45 @@
-# 🧠 Alzmind — Brain MRI Cognitive Analyzer
+# Alzimer.ai
 
-AI-powered brain MRI analysis for Alzheimer's risk detection. Built with Claude Vision API + Flask + HTML/CSS/JS.
+Standalone brain-MRI analysis prototype. The HTML frontend collects an uploaded image and patient context; the Flask backend sends the image to OpenRouter and returns a structured report. The backend also provides `GET /api/health`.
 
----
+This is an educational prototype, not a diagnostic device. AI output must not be used as a medical diagnosis or for treatment decisions.
 
-## 📁 Project Structure
+## Prerequisites
 
-```
-alzmind/
-├── backend/
-│   ├── app.py              ← Flask API server
-│   ├── requirements.txt    ← Python dependencies
-│   └── .env.example        ← Copy to .env and add your API key
-└── frontend/
-    └── index.html          ← Complete frontend (open in browser)
-```
+- Python 3 and pip.
+- An OpenRouter API key configured on the backend server.
 
----
+## Start the backend
 
-## ⚡ Setup in VS Code (Step by Step)
-
-### Step 1 — Get your Anthropic API Key
-1. Go to https://console.anthropic.com
-2. Sign up / log in
-3. Click **API Keys** → **Create Key**
-4. Copy the key (starts with `sk-ant-...`)
-
----
-
-### Step 2 — Open project in VS Code
-```bash
-# Open the alzmind folder in VS Code
-code alzmind/
-```
-
----
-
-### Step 3 — Set up the Backend
-
-Open a terminal in VS Code (`Ctrl + `` ` ``):
+From the repository root:
 
 ```bash
-# Go to backend folder
-cd backend
-
-# Create virtual environment
-python -m venv venv
-
-# Activate it
-# On Windows:
-venv\Scripts\activate
-# On Mac/Linux:
-source venv/bin/activate
-
-# Install dependencies
+cd Alzimer.ai/backend
+python -m venv .venv
+# Activate: source .venv/bin/activate (macOS/Linux)
+#            .venv\Scripts\activate (Windows)
 pip install -r requirements.txt
-
-# Create your .env file
 cp .env.example .env
-```
-
-Now open `.env` and paste your API key:
-```
-ANTHROPIC_API_KEY=sk-ant-your-key-here
-```
-
----
-
-### Step 4 — Run the Backend
-
-```bash
-# Make sure you're in the backend/ folder with venv activated
+# Set OPENROUTER_API_KEY in .env
 python app.py
 ```
 
-You should see:
-```
- * Running on http://127.0.0.1:5000
- * Debug mode: on
-```
+The Flask API listens on port 5000. Do not run another prototype backend on that port at the same time.
 
----
+## Serve the frontend
 
-### Step 5 — Open the Frontend
-
-Open a **new terminal tab** in VS Code:
+In a second terminal from the repository root:
 
 ```bash
-cd frontend
+python -m http.server 3000 --directory Alzimer.ai/frontend
 ```
 
-**Option A** — Just open the file:
-Right-click `index.html` → **Open with Live Server** (install Live Server extension)
+Open `http://localhost:3000/`. The page calls the local Flask API; keep the backend running while using it.
 
-**Option B** — Use Python server:
+## Smoke check
+
+`backend/test_openrouter.py` makes a live request to OpenRouter and is not an offline unit test. Run it from `Alzimer.ai/backend` only when network access and provider quota are available:
+
 ```bash
-python -m http.server 3000
+python test_openrouter.py
 ```
-Then open http://localhost:3000 in your browser.
-
----
-
-### Step 6 — Test It!
-
-1. Get a sample brain MRI image:
-   - Google: "brain MRI axial slice sample image"
-   - Download any PNG or JPG
-2. Upload it in the app
-3. Fill in patient age, symptoms, etc.
-4. Click **Analyze Brain MRI →**
-5. Report appears in ~5-10 seconds!
-
----
-
-## 🧪 How to Get Sample MRI Images for Testing
-
-1. **Google Images**: Search "brain MRI Alzheimer's axial sample"
-2. **ADNI Dataset** (free, research): https://adni.loni.usc.edu (register for free)
-3. **Kaggle MRI datasets**: https://kaggle.com/search?q=brain+mri
-
----
-
-## 🔧 VS Code Extensions Recommended
-
-Install these for best experience:
-- **Live Server** — Opens HTML with hot reload
-- **Python** — Python language support
-- **REST Client** — Test your API endpoints
-
----
-
-## 🏗️ How It Works
-
-```
-User uploads MRI image (PNG/JPG)
-        ↓
-Frontend converts to base64
-        ↓
-POST request to Flask backend (localhost:5000/api/analyze)
-        ↓
-Backend sends image + patient context to Claude Vision API
-        ↓
-Claude analyzes MRI → returns structured JSON report
-        ↓
-Frontend renders: risk level, findings, biomarkers, next steps
-```
-
----
-
-## 🚀 Hackathon Upgrades (if you have time)
-
-| Feature | How to add |
-|---|---|
-| DICOM support | `pip install pydicom` + convert .dcm → PNG before sending |
-| PDF export | Add `jsPDF` CDN to frontend |
-| Deepderm (skin) tab | Duplicate frontend tab, change the system prompt |
-| Patient history | Add SQLite database to Flask |
-| Better auth | Add Flask-Login |
-
----
-
-## ⚠️ Disclaimer
-
-This is a research/educational project. Not for actual clinical use. Always consult a qualified neurologist.
